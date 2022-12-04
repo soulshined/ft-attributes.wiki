@@ -1,0 +1,687 @@
+:icons: font
+
+== General Attributes
+
+=== #[PEL]
+
+PEL is a custom concept for this library but stands for `PHP Expression Language`
+
+Any parameter annotated with `#[PEL]` indicates that that parameter can hold php expressions. It is to be parsed by php at runtime and resolved returning a value by way of the given expression.
+
+WARNING: `#[PEL]` resolution uses https://www.php.net/manual/en/function.eval.php[`eval()`] therefore it is not suitable to be used for any user-input. It's intended for developmental usage only
+
+Currently there is no support for this given the dangers of user-input. As of now, this is only supported internally and only for Attribute parameters, generally speaking
+
+=== #[Inheritable]
+
+[small]#Target: TARGET_CLASS#
+
+`#[Inheritable]` attribute describes any other attribute that can be inherited down an objects hierarchy.
+
+Inherited in this context means any subclass should have visibility that the annotated attribute exists in its hierarchy.
+
+Internally this is handled automatically with managed types; *_consumers of this library are responsible for implementing their own logic to support this functionality_*
+
+.Demonstration
+[%collapsible]
+====
+
+[source,php]
+----
+<?php
+
+#[Attribute(Attribute::TARGET_CLASS)]
+final class MyAttribute {}
+
+#[MyAttribute]
+class MyClass {}
+
+class MySubClass extends MyClass {}
+
+$rflc = new ReflectionClass(MyClass::class);
+$rflc->getAttributes(MyAttribute::class); //found
+
+$rflc = new ReflectionClass(MySubClass::class);
+$rflc->getAttributes(MyAttribute::class); //none found because it's not inheritable
+
+----
+
+.With #[Inheritable]
+[source,php]
+----
+<?php
+
+#[Inheritable]
+#[Attribute(Attribute::TARGET_CLASS)]
+final class MyAttribute {}
+
+#[MyAttribute]
+class MyClass {}
+
+class MySubClass extends MyClass {}
+
+$rflc = new ReflectionClass(MyClass::class);
+$rflc->getAttributes(MyAttribute::class); //found
+
+$rflc = new ReflectionClass(MySubClass::class);
+$rflc->getAttributes(MyAttribute::class); //found
+
+----
+====
+
+== Traits
+
+=== LoggerTrait
+
+Quickly apply logging capabilities to a class using the http://seldaek.github.io/monolog[Monolog] logger
+
+Can be configured using link:#logconfig[`#[LogConfig\]`]
+
+.Demonstration
+[%collapsible]
+====
+
+[source,php]
+----
+<?php
+class MyClass {
+    use LoggerTrait;
+
+    private function foobar($arg) {
+        static::log()->debug($arg);
+    }
+}
+----
+====
+
+==== Attributes
+
+===== #[LogConfig]
+
+[small]#Target: TARGET_CLASS#
+
+Configures the log output of a given implemented LoggerTrait
+
+|===
+|Member | Default
+
+    | level `<string \| Monolog\Level>`
+    | `Level::Info`
+
+    | timezone `<?DateTimeZone>`
+    | `null`
+
+    | format `<string>`
+    | `%datetime% %channel% [%level_name%] > %message% \| %context% %extra%\n`
+|===
+
+=== ObservableProperties
+
+Subscribe to property mutating/accessing events
+
+.Demostration
+[%collapsible]
+====
+[source,php]
+----
+<?php
+
+class MyClass {
+    use ObservableProperties;
+
+    private array $items = [];
+
+    public function __construct() {
+        $this->observe('items', ObservableAction::SET, function ($property_descriptor, $value) {
+
+            if (empty($value))
+                throw new Exception("Items not allowed to be empty");
+        });
+    }
+}
+----
+
+You can subscribe to all properties by simplying supplying an asterisk for the property name:
+
+[source,php]
+----
+$this->observe('*', ObservableAction::SET, function ());
+----
+====
+
+IMPORTANT: It is not allowed to mutate or return a new value as many classes can subscribe to many properties there is no guarantee in what order an event is emitted to respective subscribers in chaining observances
+
+=== PropertyValidator
+
+Quickly apply property validation to class properties.
+
+The properties get validated each time the value of it is changed
+
+.example
+[source,php]
+----
+<?php
+class MyClass {
+    use PropertyValidator;
+
+    #[Email]
+    private string $email;
+
+    #[Min(value: 12)]
+    private int $age;
+
+    #[Size(min: 1, max: 3)]
+    private array $phone_numbers;
+}
+
+$c = new MyClass;
+$c->email = "not_an_email"; //throws exception
+----
+
+==== Attributes
+
+===== #[Email]
+
+Validate a string is proper email syntax
+
+===== #[Max]
+
+Validate an element is no greater than specified value
+
+Supported elements:
+
+* numeric / scalar
+* string (uses string length)
+* countable (uses `count()`)
+
+===== #[Min]
+
+Validate an element is at least specified value
+
+Supported elements:
+
+* numeric / scalar
+* string (uses string length)
+* countable (uses `count()`)
+
+===== #[Negative]
+
+Validate a number is less than 0
+
+Supports numeric strings
+
+===== #[NotEmpty]
+
+Validate an element is not empty
+
+Considered empty:
+
+* `null`
+* empty string (trimmed)
+* empty countable
+
+===== #[Pattern]
+
+Validate a string matches a given pattern
+
+===== #[Positive]
+
+Validate a number is greater than or equal to 0
+
+Supports numeric strings
+
+===== #[Size]
+
+Validate an element is within the minimum and maximum bounds specified (inclusive)
+
+Supported elements:
+
+* numeric / scalar
+* string (uses string length)
+* countable (uses `count()`)
+
+===== #[Url]
+
+Validate a given string is proper url syntax
+
+==== Creating A Custom Validator
+
+Extending validation is easy.
+
+1. Create a new attribute that implements `FT\Attributes\Validation\ValidationAware`
++
+[source,php]
+----
+#[Attribute(Attribute::TARGET_PROPERTY)]
+final class CustomValidationAttr implements ValidationAware {
+    public function validate(PropertyDescriptor $pd, mixed $value): ?IllegalArgumentException {
+        if ($value === 'abc123')
+            return new IllegalArgumentException("Not allowed to be abc123");
+
+        return null;
+    }
+}
+----
+
+2. Add it to the `CustomPropertyValidators` list
++
+[source,php]
+----
+CustomPropertyValidators::add(new CustomValidationAttr);
+----
+
+3. Apply to properties per normal conventions
++
+[source,php]
+----
+final class MyClass {
+    use PropertyValidator;
+
+    #[CustomValidationAttr]
+    private string $value;
+}
+
+$c = new MyClass;
+$c->value = "abc123"; // Throws IllegalArgumentException
+----
+
+=== LombokProperties
+
+Intended to emulate some functionality of https://projectlombok.org/[project lombok] for java. Quickly apply getters and setters to private class properties
+
+NOTE: Simply by implementing the trait all properties in the delegating class will be public read/write. You do not need to add the `\#[Getter]`/`#[Setter]` attributes to the class or individual properties unless you want to specify an access level
+
+.Demonstration
+[%collapsible]
+====
+[source,php]
+----
+<?php
+
+#[Setter(AccessLevel::PRIVATE)]
+class MyClass {
+    use LombokProperties;
+
+    private string $email = "foobar@example.com";
+
+    #[Setter(AcessLevel::PUBLIC)]
+    private int $age = 4;
+}
+
+$c = new MyClass;
+$c->age = 10;
+echo $c->age; //10
+echo $c->email; //foobar@example.com
+----
+====
+
+==== Attributes
+
+===== #[Getter]
+
+[small]#Target: TARGET_CLASS | TARGET_PROPERTY#
+
+Properties decorated with this attribute allow read access to consumers.
+
+|===
+|Member | Default
+
+    | level `<FT\Attributes\Lombok\AccessLevel>`
+    | `AccessLevel::PUBLIC`
+|===
+
+.#[Getter] Demonstration
+[%collapsible]
+====
+
+.Without #[Getter]
+[source,php]
+----
+<?php
+
+class MyClass {
+
+    private string $email = "foobar";
+
+}
+
+$cls = new MyClass;
+echo $cls->email; //Throws exception
+----
+
+.With #[Getter]
+[source,php]
+----
+<?php
+
+class MyClass {
+    use LombokProperties;
+
+    #[Getter]
+    private string $email = "foobar";
+}
+
+$cls = new MyClass;
+echo $cls->email; //foobar
+----
+====
+
+===== #[Setter]
+
+[small]#Target: TARGET_CLASS | TARGET_PROPERTY#
+
+Properties decorated with this attribute allow write access to consumers.
+
+|===
+|Member | Default
+
+    | level `<FT\Attributes\Lombok\AccessLevel>`
+    | `AccessLevel::PUBLIC`
+|===
+
+.#[Setter] Demonstration
+[%collapsible]
+====
+
+.Without #[Setter]
+[source,php]
+----
+<?php
+
+class MyClass {
+
+    private string $email = "foobar";
+
+}
+
+$cls = new MyClass;
+$cls->email = "foobar@example.com"; //Throws exception
+----
+
+.With #[Setter]
+[source,php]
+----
+<?php
+
+class MyClass {
+    use LombokProperties;
+
+    #[Setter]
+    private string $email = "foobar";
+}
+
+$cls = new MyClass;
+$cls->email = "foobar@example.com";
+----
+
+====
+
+== Json / `#[Json]`
+
+The Json attribute acts as both an attribute and a utility class. You do not need to do anything special with models annotated with json attributes, these attributes will automatically be picked up when you decode or encode
+
+You can annotate a class with the `#[Json]` attribute to configure some things for the serialization process for the annotated class.
+
+=== Encoding
+
+To encode (serialize) an object simply use `Json::encode(<object>)`:
+
+[source,php]
+----
+<?php
+class MyClass {
+    private int $id = 1;
+    private string $foo = "bar";
+}
+Json::encode(new MyClass); // { "id" : 1, "foo" : "bar" }
+----
+
+=== Decoding
+
+To decode (deserialize) a json string to an object use `Json::decode(<json_string>, <class>)` passing in the json string and specifying the class to deserialize to:
+
+[source,php]
+----
+<?php
+class MyClass {
+    private int $id;
+    private string $foo;
+}
+
+$json = '{ "id" : 1, "foo" : "bar" }';
+$myClass = Json::decode($json, MyClass::class);
+
+echo $myClass->id; //1
+echo $myClass->foo; //bar
+----
+
+=== Conversion Service
+
+When you have data types that need special encoding and decoding behavior, creating a custom converter is easy.
+
+1. Create a new class that extends `FT\Attributes\Json\Conversion\Converter` and in the constructor specify the source type and the target type for the converter to be applied to
++
+[source,php]
+----
+final class IntegerToMyObjectConverter extends Converter {
+
+    public function __construct()
+    {
+        parent::__construct('integer', MyObject::class);
+    }
+
+    public function convert(JsonPropertyDescriptor $pd, mixed $value) {
+        return new MyObject($value);
+    }
+
+}
+----
+
+2. Add it to the `ConversionService`
++
+[source,php]
+----
+ConversionService::add_converters(new IntegerToMyObjectConverter);
+----
+
+=== Attributes
+
+==== #[Json]
+
+[small]#Target: TARGET_CLASS#
+
+Configure encoding features for a given class.
+
+|===
+|Member | Default | Description
+
+    | ignored_properties `<string[]>`
+    | []
+    | Specify properties to be ignored during the serialization and deserialization process. These properties get cascaded down the hierarchy and merge with subclassed `#[Json]` ignored properties
+
+    | include `<FT\Attributes\Json\JsonInclude>`
+    | JsonInclude::ALL
+    | Specify how values are included in the serialization/deserialization process. When `ALL`, all properties will processed, when `NON_NULL` only properties that are not null will processed, when `NON_EMPTY` only properties that are not empty will be inlcuded
+
+    | property_order `<string[]>`
+    | null
+    | Specify the display order of properties
+|===
+
+==== #[JsonArray]
+
+[small]#Target: TARGET_PROPERTY#
+
+An attribute specifically for php arrays as they have no inherit type. Annotate an array property with this attribute for deserialization of items to a specific class
+
+|===
+| Member | Description
+
+    | class_name `<string>`
+    | The name of the class to deserialize items to
+|===
+
+.Demonstration
+[%collapsible]
+====
+[source,php]
+----
+<?php
+class Name {
+    private string $fname;
+    private string $lname;
+}
+
+class MyClass {
+    #[JsonArray(Name::class)]
+    private array $items = [];
+}
+----
+====
+
+==== #[JsonDefault]
+
+[small]#Target: TARGET_PROPERTY#
+
+Specifies a default value for a property that is not initialized during encoding process
+
+|===
+| Member
+
+    | value `<mixed>`
+|===
+
+.Demonstration
+[%collapsible]
+====
+[source,php]
+----
+<?php
+class MyClass {
+    #[JsonDefault(-1.1)]
+    private float $float;
+}
+
+Json::encode(new MyClass); // { "float" : -1.1 }
+----
+====
+
+==== #[JsonIgnore]
+
+[small]#Target: TARGET_PROPERTY#
+
+Ignore a property from serialization and deserialization
+
+.Demonstration
+[%collapsible]
+====
+[source,php]
+----
+<?php
+class MyClass {
+    private int $id = 1;
+    #[JsonIgnore]
+    private string $ssn = "xxx-xx-xxxx";
+}
+
+Json::encode(new MyClass); // { "id" : 1 }
+----
+====
+
+==== #[JsonProperty]
+
+[small]#Target: TARGET_PROPERTY#
+
+Specify a different json key name for a property
+
+|===
+| Member | Description
+
+    | value `<string>`
+    | Alias of property name
+|===
+
+.Demonstration
+[%collapsible]
+====
+[source,php]
+----
+<?php
+class MyClass {
+    #[JsonProperty("names")]
+    private array $items = [];
+}
+Json::encode(new MyClass); // { "names" : [] }
+----
+====
+
+==== #[JsonTemporal]
+
+[small]#Target: TARGET_PROPERTY#
+
+Specify an output for temporal properties
+
+NOTE: Currently this library only supports `DateTime` and `DateTimeImmutable`. Consumers would need to add their own converter for other data types
+
+|===
+| Member | Default
+
+    | type `<FT\Attributes\Json\JsonTemporalTypes>`
+    |
+
+    | format `<string>`
+    | null
+|===
+
+.Demonstration
+[%collapsible]
+====
+[source,php]
+----
+<?php
+class MyClass {
+    #[JsonTemporal(type: JsonTemporalTypes::STRING, format: 'Y-m-d')]
+    private DateTime $date;
+    #[JsonTemporal(type: JsonTemporalTypes::NUMBER)]
+    private DateTime $timestamp;
+    #[JsonTemporal(type: JsonTemporalTypes::STRING, format: DATE_ISO8601)]
+    private DateTime $datetime;
+}
+
+Json::encode(new MyClass); // { "date":"2022-12-08", "timestamp" : 1670467950, "datetime" : "2022-12-08T02:52:30+0000" }
+----
+====
+
+==== #[JsonUnwrapped]
+
+[small]#Target: TARGET_PROPERTY#
+
+Unwrap values from a nested object into it's parent json output. Meaning the property name is not supplied, only the values of the property
+
+NOTE: For deserialization, decoding does a _best guess_ for unwrapped properties. It will search for properties in nested objects but will only return on the first found match. Meaning, if a class has 2 unwrapped identified properties and both of those have a property with the same, there is no guarantee which one is returned first
+
+.Demonstration
+[%collapsible]
+====
+[source,php]
+----
+<?php
+class Name {
+    private string $fname;
+    private string $lname;
+}
+
+class MyClass {
+    private int $id;
+
+    #[JsonUnwrapped]
+    private Name $name;
+}
+
+Json::encode(new MyClass); // { "id" : null, "fname" : null, "lname" : null }
+----
+====
+
+=== Trait
+
+There is a convience trait `FT\Attributes\Json\Jsonify` if you wish to use it
