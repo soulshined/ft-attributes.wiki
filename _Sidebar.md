@@ -1,3 +1,0 @@
-Sidebar stuff
-
-* bone
