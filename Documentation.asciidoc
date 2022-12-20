@@ -10,7 +10,7 @@ Any parameter annotated with `#[PEL]` indicates that that parameter can hold php
 
 WARNING: `#[PEL]` resolution uses https://www.php.net/manual/en/function.eval.php[`eval()`] therefore it is not suitable to be used for any user-input. It's intended for developmental usage only
 
-Currently there is no support for this given the dangers of user-input. As of now, this is only supported internally and only for Attribute parameters, generally speaking
+Currently there is no support for this given the dangers of user-input. As of now, this is only supported internally and by way of reflection utils
 
 === #[Inheritable]
 
@@ -132,7 +132,7 @@ class MyClass {
     private array $items = [];
 
     public function __construct() {
-        $this->observe('items', ObservableAction::SET, function ($property_descriptor, $value) {
+        $this->observe('items', ObservableAction::SET, function ($property, $value) {
 
             if (empty($value))
                 throw new Exception("Items not allowed to be empty");
@@ -254,7 +254,7 @@ Extending validation is easy.
 ----
 #[Attribute(Attribute::TARGET_PROPERTY)]
 final class CustomValidationAttr implements ValidationAware {
-    public function validate(PropertyDescriptor $pd, mixed $value): ?IllegalArgumentException {
+    public function validate(Property $property, mixed $value): ?IllegalArgumentException {
         if ($value === 'abc123')
             return new IllegalArgumentException("Not allowed to be abc123");
 
@@ -470,7 +470,7 @@ final class IntegerToMyObjectConverter extends Converter {
         parent::__construct('integer', MyObject::class);
     }
 
-    public function convert(JsonPropertyDescriptor $pd, mixed $value) {
+    public function convert(Property $property, mixed $value) {
         return new MyObject($value);
     }
 
