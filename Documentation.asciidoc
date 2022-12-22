@@ -682,6 +682,42 @@ Json::encode(new MyClass); // { "id" : null, "fname" : null, "lname" : null }
 ----
 ====
 
+==== #[JsonVia]
+
+[small]#Target: TARGET_PROPERTY#
+
+Use a getter/setter for mutating a property as opposed to using the properties direct value
+
+.Demonstration
+[%collapsible]
+====
+[source,php]
+----
+<?php
+enum MyBackedEnum : int {
+    case FOO = 1;
+}
+
+class MyClass {
+    #[JsonVia(getter: "getMyBackedEnum", setter: "setMyBackedEnum")]
+    private int $myBackedEnumValue;
+
+    private function getMyBackedEnum() : MyBackedEnum {
+        return MyBackedEnum::tryFrom($this->myBackedEnumValue);
+    }
+
+    private function setMyBackedEnum($value) {
+        $case =  MyBackedEnum::tryFrom($value);
+        if ($case === null) return;
+
+        $this->myBackedEnumValue = $case->value;
+    }
+}
+
+Json::encode(new MyClass); // { "myBackedEnumValue" : { "name" : "FOO", "value" : 1 } }
+----
+====
+
 === Trait
 
 There is a convience trait `FT\Attributes\Json\Jsonify` if you wish to use it
